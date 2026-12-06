@@ -1,0 +1,450 @@
+<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Журнал</title>
+<!-- Gradebook ("Журнал"): a single-file app that runs as a Claude artifact. Data lives in the artifact's document store:
+     collection `students` (email, first, last, group, program, photo) and collection `scores` (doc id = e-mail prefix).
+     No student data is stored in this file. See docs/journal.md for the data model. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --bg: #F4F6F8; --surface: #FFFFFF; --ink: #16202A; --muted: #5C6B7A; --line: #DCE2E8;
+  --accent: #0F5C7A; --accent-ink: #FFFFFF; --accent-soft: #DCEBF1; --ok: #2F7D4F; --warn: #A4510B; --red: #C62828;
+  --font: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F161C; --surface: #17212A; --ink: #E6ECF1; --muted: #93A3B3; --line: #2A3744;
+    --accent: #5FB4D6; --accent-ink: #07202B; --accent-soft: #1B3442; --ok: #6CC28F; --warn: #E7A15E; --red: #FF7B72;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F161C; --surface: #17212A; --ink: #E6ECF1; --muted: #93A3B3; --line: #2A3744;
+  --accent: #5FB4D6; --accent-ink: #07202B; --accent-soft: #1B3442; --ok: #6CC28F; --warn: #E7A15E; --red: #FF7B72;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.45; margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 48px; }
+.wrap { max-width: 880px; margin: 0 auto; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-block: 20px 12px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+.sub { color: var(--muted); font-size: 13px; }
+.status { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.status.err { color: var(--warn); }
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 8px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); flex-wrap: wrap; }
+.seg button { border: 0; background: transparent; padding: 7px 14px; font-weight: 500; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.spacer { flex: 1; }
+.chips { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 6px 0 5px; text-align: center; line-height: 1.15; }
+.chip b { display: block; font-size: 16px; font-weight: 600; }
+.chip small { display: block; font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.chip[aria-pressed="true"] small { color: inherit; opacity: 0.85; }
+.chip.done:not([aria-pressed="true"]) small { color: var(--ok); }
+.midin { width: 5.5rem; padding: 10px 12px; font: inherit; font-size: 1.05rem; text-align: center; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; }
+.midin:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.midmax { opacity: .6; margin-left: 6px; font-size: .9rem; }
+.chip.debday { border-color: var(--accent); }
+.chip.quizday { border-color: var(--red); }
+input[type="search"] { flex: 1 1 180px; min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; }
+.ghost { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 12px; font-weight: 500; }
+.ghost:hover { border-color: var(--accent); }
+.meta { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-block: 14px 8px; color: var(--muted); font-size: 13px; }
+.meta strong { color: var(--ink); font-weight: 600; }
+details.scale { margin-block: 0 8px; font-size: 13px; color: var(--muted); }
+details.scale summary { cursor: pointer; width: fit-content; }
+details.scale ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+ul.list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.stu { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; padding: 10px 14px; }
+.stu + .stu { border-top: 1px solid var(--line); }
+.who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.av { flex: none; width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; color: var(--muted); overflow: hidden; }
+.av.sm { width: 28px; height: 28px; font-size: 11px; vertical-align: middle; margin-right: 8px; }
+.name { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.name span { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+.tot { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.pick { display: flex; gap: 6px; grid-column: 1 / -1; }
+.pick button { flex: 1 1 0; min-width: 0; height: 40px; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; font-family: var(--mono); font-weight: 500; font-size: 15px; }
+.pick button:hover:not(:disabled) { border-color: var(--accent); }
+.pick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.pick button:disabled { opacity: 0.6; cursor: default; }
+@media (min-width: 640px) {
+  .stu { grid-template-columns: minmax(0, 1fr) auto 64px; }
+  .pick { grid-column: auto; }
+  .pick button { flex: none; width: 46px; }
+  .tot { text-align: right; }
+}
+.tablebox { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 14px; }
+th, td { padding: 8px 10px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-weight: 600; font-size: 12px; color: var(--muted); background: var(--surface); position: sticky; top: 0; }
+th:first-child, td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
+td { font-family: var(--mono); }
+td:first-child { font-family: var(--font); font-weight: 500; }
+td.empty { color: var(--line); }
+td.sum, th.sum { font-weight: 600; border-left: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+.empty-state { background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; padding: 28px 18px; color: var(--muted); }
+.empty-state strong { display: block; color: var(--ink); margin-bottom: 4px; }
+.note { font-size: 13px; color: var(--warn); padding-block: 10px 0; }
+.fbi { padding: 10px 14px; }
+.fbi + .fbi { border-top: 1px solid var(--line); }
+.fbi summary { cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fbi summary .name { flex: 1 1 180px; }
+.fbi .badge { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.fbi .badge.flag { color: var(--warn); font-weight: 600; }
+.fbh { margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.fbt { margin: 4px 0 0; white-space: pre-wrap; }
+.fbta { display: block; width: 100%; min-height: 9em; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; line-height: 1.45; resize: vertical; }
+.fbta.note { min-height: 5em; }
+.hc { margin-left: auto; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.hc:hover { border-color: var(--ok); }
+.hc[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.fbta:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+</style>
+</head><body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Журнал</h1>
+      <div class="sub">Принципи економіки · осінь 2026</div>
+    </div>
+    <div class="status" id="status" aria-live="polite">Завантаження…</div>
+  </header>
+
+  <div class="bar">
+    <div class="row">
+      <div class="seg" role="group" aria-label="Група" id="groups">
+        <button type="button" data-g="PR5" aria-pressed="true">PR5</button>
+        <button type="button" data-g="PR6" aria-pressed="false">PR6</button>
+      </div>
+      <div class="seg" role="group" aria-label="Вигляд" id="views">
+        <button type="button" data-v="session" aria-pressed="true">Заняття</button>
+        <button type="button" data-v="quiz" aria-pressed="false">Квізи</button>
+        <button type="button" data-v="mid" aria-pressed="false">Мідтерм</button>
+        <button type="button" data-v="deb" aria-pressed="false">Дебати</button>
+        <button type="button" data-v="essay" aria-pressed="false">Есе</button>
+        <button type="button" data-v="essayai" aria-pressed="false">Ризик ШІ</button>
+        <button type="button" data-v="essayfb" aria-pressed="false">Коментарі до есе</button>
+        <button type="button" data-v="final" aria-pressed="false">Фінал</button>
+        <button type="button" data-v="all" aria-pressed="false">Усі оцінки</button>
+      </div>
+      <span class="spacer"></span>
+      <button type="button" class="ghost" id="csv" hidden title="Завантажити файл з оцінками обох груп">Зберегти копію</button>
+    </div>
+    <div class="chips" id="chips" role="group" aria-label="Практичне заняття"></div>
+    <div class="row">
+      <input type="search" id="q" placeholder="Знайти студента" aria-label="Знайти студента" autocomplete="off">
+    </div>
+  </div>
+
+  <div class="meta" id="meta"></div>
+  <details class="scale" id="scale">
+    <summary>Шкала оцінювання</summary>
+    <ul>
+      <li><b>0</b> — не брав участі</li>
+      <li><b>0,5</b> — слабка підготовка, багато помилок, майже не активний</li>
+      <li><b>1</b> — середні знання, помилки в обговоренні, аналіз низької якості</li>
+      <li><b>1,5</b> — міцні знання, ділиться ідеями, власні приклади, дрібні помилки</li>
+      <li><b>2</b> — відмінна підготовка, чіткий аналіз, рухає дискусію вперед</li>
+    </ul>
+  </details>
+  <div id="main"></div>
+  <div class="note" id="ro" hidden>Цей перегляд лише для читання: у вас немає прав вносити оцінки.</div>
+</div>
+
+<script>
+(function () {
+  var DAYS = [1, 2, 3, 4, 6, 8, 9, 10], QUIZ_DAYS = [3, 4], DEBATE_DAYS = [], VALUES = [0, 0.5, 1, 1.5, 2];
+  var students = [], scores = {}, pending = {}, chains = {};
+  var group = 'PR5', practical = 1, quiz = 1, QN = 2, view = 'session', query = '';
+  var canWrite = true, db = null, loaded = { s: false, c: false };
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmt(v) { return v == null ? '' : String(v).replace('.', ','); }
+  function key(n) { return 'p' + n; }
+  function valueOf(id, n) { var d = scores[id]; return d && typeof d[key(n)] === 'number' ? d[key(n)] : null; }
+  function quizOf(id, k) { var d = scores[id]; return d && typeof d['q' + k] === 'number' ? d['q' + k] : null; }
+  // Single-number columns: label + maximum. To add an assessment, add it here and a button to #views.
+  var NUMV = { mid: { label: 'Мідтерм', max: 20 }, deb: { label: 'Дебати', max: 8 }, essay: { label: 'Есе', max: 15 }, essayai: { label: 'Ризик ШІ, %', max: 100 }, final: { label: 'Фінал', max: 25 } };
+  function midOf(id) { var d = scores[id]; return d && typeof d.mid === 'number' ? d.mid : null; }
+  function numOf(id, f) { var d = scores[id]; return d && typeof d[f] === 'number' ? d[f] : null; }
+  function quizTotal(id) { var t = 0; for (var k = 1; k <= QN; k++) { var v = quizOf(id, k); if (v != null) t += v; } return t; }
+  function isAbs(id, n) { var d = scores[id]; return !!(d && d['a' + n] === true && typeof d[key(n)] !== 'number'); }
+  var confirmAbs = false, absTimer = null, openFb = {};
+  function total(id) { var t = 0; for (var ni = 0, n; ni < DAYS.length && (n = DAYS[ni]); ni++) { var v = valueOf(id, n); if (v != null) t += v; } return t; }
+  function inGroup() {
+    return students.filter(function (s) { return s.group === group; })
+      .sort(function (a, b) { return (a.last + ' ' + a.first).localeCompare(b.last + ' ' + b.first, 'uk'); });
+  }
+  // Student photos are stored as base64 JPEG with this common header stripped.
+  var PREFIX = "/9j/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCABAAEADASIAAhEBAxEB/8QA";
+  function avatar(s, small) {
+    var cls = 'av' + (small ? ' sm' : '');
+    if (s.photo) return '<img class="' + cls + '" alt="" src="data:image/jpeg;base64,' + PREFIX + s.photo + '" onerror="this.outerHTML=\'<span class=&quot;' + cls + '&quot;>' + esc((s.last || '').charAt(0) + (s.first || '').charAt(0)) + '</span>\'">';
+    return '<span class="' + cls + '" aria-hidden="true">' + esc((s.last || '').charAt(0) + (s.first || '').charAt(0)) + '</span>';
+  }
+  function setStatus(text, err) { var el = $('status'); el.textContent = text; el.className = 'status' + (err ? ' err' : ''); }
+
+  function renderChips() {
+    var list = inGroup(), html = '';
+    if (view === 'quiz') {
+      for (var k = 1; k <= QN; k++) {
+        var qd = list.filter(function (s) { return quizOf(s.id, k) != null; }).length;
+        html += '<button type="button" class="chip' + (list.length > 0 && qd === list.length ? ' done' : '') + '" data-q="' + k + '" aria-pressed="' + (k === quiz) + '"><b>К' + k + '</b><small>' + (list.length ? qd + '/' + list.length : '–') + '</small></button>';
+      }
+      $('chips').innerHTML = html; $('chips').hidden = false; return;
+    }
+    for (var ni = 0, n; ni < DAYS.length && (n = DAYS[ni]); ni++) {
+      var done = list.filter(function (s) { return valueOf(s.id, n) != null; }).length;
+      var full = list.length > 0 && done === list.length;
+      html += '<button type="button" class="chip' + (full ? ' done' : '') + (QUIZ_DAYS.indexOf(n) >= 0 ? ' quizday' : '') + (DEBATE_DAYS.indexOf(n) >= 0 ? ' debday' : '') + '"' + (QUIZ_DAYS.indexOf(n) >= 0 ? ' title="На цьому занятті квіз: оцінки за нього на вкладці Квізи"' : DEBATE_DAYS.indexOf(n) >= 0 ? ' title="Це заняття — дебати: оцінки за дебати на вкладці Дебати"' : '') + ' data-n="' + n + '" aria-pressed="' + (n === practical) + '"><b>' + n + '</b><small>' + (list.length ? done + '/' + list.length : '–') + '</small></button>';
+    }
+    $('chips').innerHTML = html;
+    $('chips').hidden = view !== 'session';
+  }
+
+  function emptyFound() { return '<div class="empty-state"><strong>Нікого не знайдено</strong>Змініть запит або очистьте пошук.</div>'; }
+  function who(s) { return '<div class="who">' + avatar(s, false) + '<div class="name">' + esc(s.last) + ' ' + esc(s.first) + '<span>' + esc(s.program || '') + '</span></div></div>'; }
+  function pickButtons(s, cur) {
+    return VALUES.map(function (v) {
+      return '<button type="button" data-id="' + esc(s.id) + '" data-v="' + v + '" aria-pressed="' + (cur === v) + '"' + (canWrite ? '' : ' disabled') + '>' + fmt(v) + '</button>';
+    }).join('');
+  }
+
+  function renderMain() {
+    var list = inGroup(), q = query.trim().toLowerCase();
+    var shown = q ? list.filter(function (s) { return (s.last + ' ' + s.first + ' ' + s.email).toLowerCase().indexOf(q) >= 0; }) : list;
+    var meta = $('meta'), main = $('main');
+    $('scale').hidden = view !== 'session';
+    if (!loaded.s || !loaded.c) { meta.innerHTML = ''; main.innerHTML = ''; return; }
+    if (!list.length) {
+      meta.innerHTML = '';
+      main.innerHTML = '<div class="empty-state"><strong>Списку студентів ще немає</strong>Студентів групи ' + esc(group) + ' додає Claude. Попросіть його завантажити список у журнал.</div>';
+      return;
+    }
+    if (view === 'session') {
+      var done = list.filter(function (s) { return valueOf(s.id, practical) != null; }).length;
+      meta.innerHTML = '<span>Практичне <strong>' + practical + '</strong> · група ' + esc(group) + '</span><span>Виставлено <strong>' + done + ' з ' + list.length + '</strong></span>' + (canWrite && done < list.length ? '<button type="button" class="ghost" id="absent">' + (confirmAbs ? 'Так, ' + (list.length - done) + ' відсутніх' : 'Позначити відсутніх') + '</button>' : '');
+      if (!shown.length) { main.innerHTML = emptyFound(); return; }
+      main.innerHTML = '<ul class="list">' + shown.map(function (s) {
+        return '<li class="stu">' + who(s) + '<div class="tot" title="Сума за всі заняття">' + (isAbs(s.id, practical) ? 'відсутній · ' : '') + 'Σ ' + fmt(total(s.id)) + '</div><div class="pick">' + pickButtons(s, valueOf(s.id, practical)) + '</div></li>';
+      }).join('') + '</ul>';
+    } else if (view === 'essayfb') {
+      var fdone = list.filter(function (s) { var dd = scores[s.id]; return dd && (dd.essayfb || dd.essaynote); }).length;
+      meta.innerHTML = '<span>Коментарі до есе · група <strong>' + esc(group) + '</strong></span><span>Є коментар <strong>' + fdone + ' з ' + list.length + '</strong> · Перевірено <strong>' + list.filter(function (s) { return (scores[s.id] || {}).essaychecked === true; }).length + ' з ' + list.length + '</strong></span>';
+      if (!shown.length) { main.innerHTML = emptyFound(); return; }
+      main.innerHTML = '<ul class="list">' + shown.map(function (s) {
+        var dd = scores[s.id] || {}, eg = numOf(s.id, 'essay'), er = numOf(s.id, 'essayai');
+        var body = '';
+        if (canWrite) {
+          body += '<div class="fbh">Фідбек студенту</div><textarea class="fbta" data-id="' + esc(s.id) + '" data-f="essayfb" aria-label="Фідбек студенту: ' + esc(s.last) + ' ' + esc(s.first) + '">' + esc(dd.essayfb || '') + '</textarea>';
+          body += '<div class="fbh">Коментар для викладача</div><textarea class="fbta note" data-id="' + esc(s.id) + '" data-f="essaynote" aria-label="Коментар для викладача: ' + esc(s.last) + ' ' + esc(s.first) + '">' + esc(dd.essaynote || '') + '</textarea>';
+        } else {
+          if (dd.essayfb) body += '<div class="fbh">Фідбек студенту</div><p class="fbt">' + esc(dd.essayfb) + '</p>';
+          if (dd.essaynote) body += '<div class="fbh">Коментар для викладача</div><p class="fbt">' + esc(dd.essaynote) + '</p>';
+          if (!body) body = '<p class="fbt">Коментаря немає</p>';
+        }
+        return '<li class="fbi"><details data-id="' + esc(s.id) + '"' + (openFb[s.id] ? ' open' : '') + '><summary>' + avatar(s, false) + '<span class="name">' + esc(s.last) + ' ' + esc(s.first) + '</span>' + (eg == null ? '<span class="badge flag">без оцінки</span>' : '<span class="badge">Есе ' + fmt(eg) + ' / 15</span>') + (er == null ? '' : '<span class="badge">ШІ ' + er + '%</span>') + '<button type="button" class="hc" data-id="' + esc(s.id) + '" aria-pressed="' + (dd.essaychecked === true) + '"' + (canWrite ? '' : ' disabled') + '>' + (dd.essaychecked === true ? '✓ Human checked' : 'Human checked') + '</button></summary>' + body + '</details></li>';
+      }).join('') + '</ul>';
+    } else if (NUMV[view]) {
+      var nf = view, nc = NUMV[nf], mdone = list.filter(function (s) { return numOf(s.id, nf) != null; }).length;
+      meta.innerHTML = '<span>' + nc.label + ' · група <strong>' + esc(group) + '</strong></span><span id="midcount">Виставлено <strong>' + mdone + ' з ' + list.length + '</strong></span><span>Максимум ' + nc.max + '</span>';
+      if (!shown.length) { main.innerHTML = emptyFound(); return; }
+      main.innerHTML = '<ul class="list">' + shown.map(function (s) {
+        return '<li class="stu">' + who(s) + '<div class="pick"><input class="midin" type="text" inputmode="decimal" autocomplete="off" data-f="' + nf + '" data-id="' + esc(s.id) + '" value="' + esc(fmt(numOf(s.id, nf))) + '" placeholder="–" aria-label="' + nc.label + ': ' + esc(s.last) + ' ' + esc(s.first) + '"' + (canWrite ? '' : ' disabled') + '><span class="midmax">/ ' + nc.max + '</span></div></li>';
+      }).join('') + '</ul>';
+    } else if (view === 'quiz') {
+      var qdone = list.filter(function (s) { return quizOf(s.id, quiz) != null; }).length;
+      meta.innerHTML = '<span>Квіз <strong>' + quiz + '</strong> · група ' + esc(group) + '</span><span>Виставлено <strong>' + qdone + ' з ' + list.length + '</strong></span>';
+      if (!shown.length) { main.innerHTML = emptyFound(); return; }
+      main.innerHTML = '<ul class="list">' + shown.map(function (s) {
+        return '<li class="stu">' + who(s) + '<div class="tot" title="Сума за всі квізи">Σ квізів ' + fmt(quizTotal(s.id)) + '</div><div class="pick" data-kind="quiz">' + pickButtons(s, quizOf(s.id, quiz)) + '</div></li>';
+      }).join('') + '</ul>';
+    } else {
+      meta.innerHTML = '<span>Група <strong>' + esc(group) + '</strong> · ' + list.length + ' студентів</span><span>Σ — сума за всі заняття</span>';
+      var head = '<tr><th>Студент</th>';
+      for (var ni = 0, n; ni < DAYS.length && (n = DAYS[ni]); ni++) head += '<th>' + n + '</th>';
+      head += '<th class="sum">Σ</th></tr>';
+      var rows = shown.map(function (s) {
+        var cells = '';
+        for (var ni = 0, n; ni < DAYS.length && (n = DAYS[ni]); ni++) { var v = valueOf(s.id, n); cells += v == null ? (isAbs(s.id, n) ? '<td>Н</td>' : '<td class="empty">·</td>') : '<td>' + fmt(v) + '</td>'; }
+        return '<tr><td>' + avatar(s, true) + esc(s.last) + ' ' + esc(s.first) + '</td>' + cells + '<td class="sum">' + fmt(total(s.id)) + '</td></tr>';
+      }).join('');
+      main.innerHTML = shown.length ? '<div class="tablebox"><table><thead>' + head + '</thead><tbody>' + rows + '</tbody></table></div>' : emptyFound();
+    }
+  }
+
+  function render() {
+    document.querySelectorAll('#groups button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.g === group)); });
+    document.querySelectorAll('#views button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === view)); });
+    renderChips(); renderMain();
+    $('csv').hidden = !students.length || !(window.claude && window.claude.use);
+    $('ro').hidden = canWrite;
+  }
+
+  // Writes one student's whole score document (doc id = e-mail prefix). Only whitelisted fields are persisted.
+  function persist(id) {
+    if (!db) return Promise.resolve();
+    var body = {}, d = scores[id] || {};
+    Object.keys(d).forEach(function (k) { if (/^[pq]\d+$/.test(k) && typeof d[k] === 'number') body[k] = d[k]; });
+    ['mid', 'deb', 'essay', 'essayai', 'final', 'essayraw'].forEach(function (f) { if (typeof d[f] === 'number') body[f] = d[f]; });
+    ['essayfb', 'essaynote'].forEach(function (f) { if (typeof d[f] === 'string' && d[f]) body[f] = d[f]; });
+    if (d.essaychecked === true) body.essaychecked = true;
+    Object.keys(d).forEach(function (k) { if (/^a\d+$/.test(k) && d[k] === true && typeof body['p' + k.slice(1)] !== 'number') body[k] = true; });
+    return db.collection('scores').doc(id).set(body);
+  }
+  function setScore(id, v) {
+    if (!canWrite || !db) return;
+    var cur = valueOf(id, practical), next = (cur === v) ? null : v;
+    var d = Object.assign({}, scores[id] || {});
+    if (next == null) delete d[key(practical)]; else d[key(practical)] = next;
+    delete d['a' + practical];
+    scores[id] = d;
+    queueSave(id);
+  }
+  function setQuiz(id, v) {
+    if (!canWrite || !db) return;
+    var cur = quizOf(id, quiz), next = (cur === v) ? null : v;
+    var d = Object.assign({}, scores[id] || {});
+    if (next == null) delete d['q' + quiz]; else d['q' + quiz] = next;
+    scores[id] = d;
+    queueSave(id);
+  }
+  function setMid(id, raw, input) {
+    if (!canWrite || !db) return;
+    var f = input.dataset.f || 'mid', mx = NUMV[f].max;
+    var txt = String(raw).trim().replace(',', '.'), d = Object.assign({}, scores[id] || {});
+    if (txt === '') { delete d[f]; }
+    else {
+      var v = Number(txt);
+      if (!isFinite(v) || v < 0 || v > mx) { setStatus(NUMV[f].label + ': введіть число від 0 до ' + mx, true); input.value = fmt(numOf(id, f)); return; }
+      d[f] = Math.round(v * 100) / 100;
+      input.value = fmt(d[f]);
+    }
+    scores[id] = d;
+    queueSave(id, true);
+    var list = inGroup(), n = list.filter(function (s) { return numOf(s.id, f) != null; }).length, el = $('midcount');
+    if (el) el.innerHTML = 'Виставлено <strong>' + n + ' з ' + list.length + '</strong>';
+  }
+  function markAbsent() {
+    if (!canWrite || !db) return;
+    inGroup().forEach(function (s) {
+      if (valueOf(s.id, practical) != null || isAbs(s.id, practical)) return;
+      var d = Object.assign({}, scores[s.id] || {}); d['a' + practical] = true; scores[s.id] = d; queueSave(s.id);
+    });
+  }
+  function queueSave(id, quiet) {
+    pending[id] = (pending[id] || 0) + 1;
+    setStatus('Зберігаю…');
+    if (!quiet) render();
+    chains[id] = (chains[id] || Promise.resolve()).then(function () { return persist(id); }).then(function () {
+      pending[id]--; if (!Object.keys(pending).some(function (k) { return pending[k] > 0; })) setStatus('Збережено');
+    }).catch(function (e) {
+      pending[id]--; setStatus('Не вдалося зберегти: ' + ((e && e.code) || 'помилка') + '. Спробуйте ще раз.', true);
+      if (e && e.code === 'invalid_argument') { canWrite = false; render(); }
+    });
+  }
+
+  function exportCsv() {
+    window.claude.use('downloads').then(function (dl) {
+      if (!dl) { setStatus('Збереження файлів тут недоступне', true); return; }
+      var nv = function (id, f) { var v = numOf(id, f); return v == null ? '' : v; };
+      var rows = [['Група', 'Прізвище', "Ім'я", 'Email'].concat(DAYS.map(function (d) { return 'П' + d; }), ['Сума'], Array.apply(null, Array(QN)).map(function (_, i) { return 'К' + (i + 1); }), ['Сума квізів', 'Мідтерм', 'Дебати', 'Есе', 'Ризик ШІ %', 'Фінал'])];
+      students.slice().sort(function (a, b) { return (a.group + a.last + a.first).localeCompare(b.group + b.last + b.first, 'uk'); }).forEach(function (s) {
+        var r = [s.group, s.last, s.first, s.email];
+        for (var ni = 0, n; ni < DAYS.length && (n = DAYS[ni]); ni++) { var v = valueOf(s.id, n); r.push(v == null ? (isAbs(s.id, n) ? 'Н' : '') : v); }
+        r.push(total(s.id));
+        for (var k = 1; k <= QN; k++) { var qv = quizOf(s.id, k); r.push(qv == null ? '' : qv); }
+        r.push(quizTotal(s.id), nv(s.id, 'mid'), nv(s.id, 'deb'), nv(s.id, 'essay'), nv(s.id, 'essayai'), nv(s.id, 'final'));
+        rows.push(r);
+      });
+      var csv = '﻿' + rows.map(function (r) { return r.map(function (c) { c = String(c); return /[",\n;]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\n');
+      return dl.save({ filename: 'grades-' + new Date().toISOString().slice(0, 10) + '.csv', data: csv }).then(function () { setStatus('Копію збережено'); }, function (e) { if (!e || e.code !== 'declined') setStatus('Файл не збережено', true); });
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return;
+    if (t.classList.contains('hc')) {   // "Human checked" toggle: the teacher confirms an AI-drafted grade
+      e.preventDefault();
+      if (!canWrite || !db) return;
+      var hd = Object.assign({}, scores[t.dataset.id] || {});
+      if (hd.essaychecked === true) delete hd.essaychecked; else hd.essaychecked = true;
+      scores[t.dataset.id] = hd;
+      queueSave(t.dataset.id, true);
+      renderMain();
+      return;
+    }
+    if (t.closest('#groups')) { group = t.dataset.g; render(); }
+    else if (t.closest('#views')) { view = t.dataset.v; render(); }
+    else if (t.closest('#chips')) { if (t.dataset.q) quiz = +t.dataset.q; else practical = +t.dataset.n; render(); }
+    else if (t.closest('.pick')) { if (t.closest('.pick').dataset.kind === 'quiz') setQuiz(t.dataset.id, +t.dataset.v); else setScore(t.dataset.id, +t.dataset.v); }
+    else if (t.id === 'csv') { exportCsv(); }
+    else if (t.id === 'absent') {
+      if (confirmAbs) { confirmAbs = false; clearTimeout(absTimer); markAbsent(); }
+      else { confirmAbs = true; absTimer = setTimeout(function () { confirmAbs = false; render(); }, 5000); render(); }
+    }
+  });
+  document.addEventListener('toggle', function (e) {
+    var t = e.target;
+    if (t && t.tagName === 'DETAILS' && t.dataset && t.dataset.id) openFb[t.dataset.id] = t.open;
+  }, true);
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t && t.classList && t.classList.contains('fbta')) {
+      if (!canWrite || !db) return;
+      var d = Object.assign({}, scores[t.dataset.id] || {});
+      if (t.value.trim() === '') delete d[t.dataset.f]; else d[t.dataset.f] = t.value;
+      scores[t.dataset.id] = d;
+      queueSave(t.dataset.id, true);
+      return;
+    }
+    if (t && t.classList && t.classList.contains('midin')) setMid(t.dataset.id, t.value, t);
+  });
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (e.key === 'Enter' && t && t.classList && t.classList.contains('midin')) {
+      e.preventDefault();
+      var all = Array.prototype.slice.call(document.querySelectorAll('.midin')), i = all.indexOf(t);
+      t.blur(); if (all[i + 1]) all[i + 1].focus();
+    }
+  });
+  $('q').addEventListener('input', function (e) { query = e.target.value; renderMain(); });
+
+  function start() {
+    render();
+    if (!(window.claude && window.claude.use)) { setStatus('Відкрийте журнал у Claude, щоб бачити дані', true); loaded.s = loaded.c = true; render(); return; }
+    Promise.all([window.claude.use('db'), window.claude.use('user')]).then(function (r) {
+      db = r[0];
+      if (!db) { setStatus('Сховище недоступне: увійдіть у Claude', true); loaded.s = loaded.c = true; render(); return; }
+      var user = r[1];
+      if (user && user.can) Promise.resolve(user.can('data.write')).then(function (ok) { if (ok === false) { canWrite = false; render(); } });
+      var fail = function (e) { setStatus('Помилка читання даних: ' + ((e && e.code) || ''), true); };
+      db.collection('students').onSnapshot(function (snap) {
+        students = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+        loaded.s = true; if (loaded.c) setStatus('Готово'); render();
+      }, fail);
+      db.collection('scores').onSnapshot(function (snap) {
+        snap.docs.forEach(function (d) { if (!pending[d.id]) scores[d.id] = d.data(); });
+        var present = {}; snap.docs.forEach(function (d) { present[d.id] = 1; });
+        Object.keys(scores).forEach(function (id) { if (!present[id] && !pending[id]) delete scores[id]; });
+        loaded.c = true; if (loaded.s) setStatus('Готово');
+        var ae = document.activeElement;
+        if (!(ae && ae.classList && (ae.classList.contains('midin') || ae.classList.contains('fbta')))) render();
+      }, fail);
+    });
+  }
+  start();
+})();
+</script>
+
+</body></html>
