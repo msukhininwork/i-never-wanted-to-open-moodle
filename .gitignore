@@ -1,0 +1,8 @@
+data/
+results/
+*.xlsx
+*.zip
+*.csv
+.env
+__pycache__/
+payload*.json
